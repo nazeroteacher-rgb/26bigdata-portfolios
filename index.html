@@ -198,7 +198,10 @@ header p{font-size:.78rem;opacity:.85;margin-top:2px;}
   <div class="login-box">
     <div class="logo">📚</div>
     <h1>학습 포트폴리오</h1>
-    <p>학번과 비밀번호를 입력해 주세요</p>
+    <p>학교명, 학번, 비밀번호를 입력해 주세요</p>
+    <div class="login-field"><label>🏫 학교명</label>
+      <input type="text" id="inputSchool" placeholder="예) 안성고등학교" onkeydown="if(event.key==='Enter')login()">
+    </div>
     <div class="login-field"><label>🎓 학번</label>
       <input type="text" id="inputId" placeholder="예) 3102" maxlength="6" onkeydown="if(event.key==='Enter')login()">
     </div>
@@ -207,7 +210,7 @@ header p{font-size:.78rem;opacity:.85;margin-top:2px;}
     </div>
     <div class="login-err" id="loginErr"></div>
     <button class="btn-login" id="loginBtn" onclick="login()">로그인</button>
-    <p class="login-hint">초기 비밀번호는 학번과 동일합니다</p>
+    <p class="login-hint">초기 비밀번호는 학번과 동일합니다 · 마스터 계정은 학교명을 비워두세요</p>
   </div>
 </div>
 
@@ -396,6 +399,13 @@ let currentFilter = '전체';
 let assigningSubject = null;
 let assignTempSelected = [];
 
+// 학교명+학번으로 고유 키 생성 (학교명이 없으면 기존 방식대로 학번만 사용 → 기존 학생과 호환)
+function studentKey(school, id) {
+  const s = (school || '').trim();
+  const i = (id || '').trim();
+  return s ? `${s}_${i}` : i;
+}
+
 // ── 초기화 ──
 async function init() {
   showLoading(true, 'Firebase 연결 중...');
@@ -428,10 +438,10 @@ async function initDefaultStudents() {
    3603,3606,3609,3613,3614,3616,3617,3619,3620,3621,3623,3624,3630
   ].forEach(id => {
     const s=String(id), cls=Math.floor((id-3000)/100), num=id%100;
-    defaults[s]={pw:s, name:`${cls}반 ${num}번`, role:'student', school:''};
+    defaults[s]={pw:s, name:`${cls}반 ${num}번`, role:'student', school:'', studentId:s};
   });
-  defaults['1111']={pw:'1111',name:'선생님',role:'teacher', school:''};
-  defaults['MASTER']={pw:'5989',name:'마스터',role:'master', school:''};
+  defaults['1111']={pw:'1111',name:'선생님',role:'teacher', school:'', studentId:'1111'};
+  defaults['MASTER']={pw:'5989',name:'마스터',role:'master', school:'', studentId:'MASTER'};
   for(const [id,data] of Object.entries(defaults)) {
     await setDoc(doc(db,'students',id), data);
   }
@@ -461,11 +471,13 @@ window.openModal=openModal; window.closeModal=closeModal;
 
 // ── 로그인 ──
 async function login() {
+  const school = document.getElementById('inputSchool').value.trim();
   const raw = document.getElementById('inputId').value.trim();
-  const uid = raw.toUpperCase() === 'MASTER' ? 'MASTER' : raw;
+  const isMaster = raw.toUpperCase() === 'MASTER';
+  const uid = isMaster ? 'MASTER' : studentKey(school, raw);
   const pw = document.getElementById('inputPw').value;
   const err = document.getElementById('loginErr');
-  if (!STUDENTS[uid]) { err.textContent='존재하지 않는 학번입니다.'; return; }
+  if (!STUDENTS[uid]) { err.textContent='학교명/학번을 다시 확인해 주세요.'; return; }
   if (STUDENTS[uid].pw !== pw) { err.textContent='비밀번호가 올바르지 않습니다.'; return; }
   err.textContent='';
   const btn = document.getElementById('loginBtn');
@@ -479,8 +491,9 @@ async function login() {
     showLoading(true,'포트폴리오 불러오는 중...');
     await loadPortfolio(uid);
     showLoading(false);
+    const displayId = STUDENTS[uid].studentId || uid;
     const schoolLabel = STUDENTS[uid].school ? `${STUDENTS[uid].school} · ` : '';
-    showApp(`🎓 ${schoolLabel}${uid} · ${STUDENTS[uid].name}`,`${STUDENTS[uid].name}의 학습 포트폴리오`,true,true);
+    showApp(`🎓 ${schoolLabel}${displayId} · ${STUDENTS[uid].name}`,`${STUDENTS[uid].name}의 학습 포트폴리오`,true,true);
     document.getElementById('studentUI').style.display='block';
     const today=new Date().toISOString().split('T')[0];
     document.getElementById('tDate').value=today;
@@ -506,6 +519,7 @@ function logout(){
   currentUser=null; currentFilter='전체'; pendingImages=[];
   document.getElementById('appScreen').style.display='none';
   document.getElementById('loginScreen').style.display='flex';
+  document.getElementById('inputSchool').value='';
   document.getElementById('inputId').value='';
   document.getElementById('inputPw').value='';
   hideAllForms();
@@ -778,10 +792,11 @@ function renderMasterStudents(){
   const ids=Object.keys(STUDENTS).filter(id=>id!=='MASTER');
   document.getElementById('masterList').innerHTML=ids.map(id=>{
     const s=STUDENTS[id],recs=portfolios[id]||[];
+    const displayId=s.studentId||id;
     const schoolLabel=s.school?`${s.school} · `:'';
     return `<div style="background:#fff;border-radius:12px;padding:16px;border:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
       <div>
-        <div style="font-weight:700;font-size:.95rem;">🎓 ${schoolLabel}${id} · ${s.name}</div>
+        <div style="font-weight:700;font-size:.95rem;">🎓 ${schoolLabel}${displayId} · ${s.name}</div>
         <div style="font-size:.78rem;color:var(--muted);margin-top:2px;">기록 ${recs.length}개 · 파이썬 ${recs.filter(r=>r.type==='python').length}개</div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -798,8 +813,9 @@ async function masterViewStudent(id){
   currentUser=id; currentFilter='전체';
   document.getElementById('masterUI').style.display='none';
   document.getElementById('studentUI').style.display='block';
+  const displayId=STUDENTS[id].studentId||id;
   const schoolLabel=STUDENTS[id].school?`${STUDENTS[id].school} · `:'';
-  document.getElementById('userBadge').textContent=`👑 마스터 보기: ${schoolLabel}${id} · ${STUDENTS[id].name}`;
+  document.getElementById('userBadge').textContent=`👑 마스터 보기: ${schoolLabel}${displayId} · ${STUDENTS[id].name}`;
   document.getElementById('headerSub').textContent=`${STUDENTS[id].name}의 포트폴리오 (읽기 전용)`;
   document.getElementById('btnChangePw').style.display='none';
   document.getElementById('btnPrint').style.display='none';
@@ -823,10 +839,11 @@ function backMaster(){
   renderMasterStudents();
 }
 async function masterResetPw(id){
-  if(!confirm(`${id} · ${STUDENTS[id].name}의 비밀번호를 학번(${id})으로 초기화할까요?`))return;
-  STUDENTS[id].pw=id;
+  const displayId=STUDENTS[id].studentId||id;
+  if(!confirm(`${displayId} · ${STUDENTS[id].name}의 비밀번호를 학번(${displayId})으로 초기화할까요?`))return;
+  STUDENTS[id].pw=displayId;
   await setDoc(doc(db,'students',id),STUDENTS[id]);
-  alert(`✅ ${id}번 비밀번호가 초기화됐어요.`);
+  alert(`✅ ${displayId}번 비밀번호가 초기화됐어요.`);
 }
 window.switchMasterTab=switchMasterTab; window.masterViewStudent=masterViewStudent;
 window.backMaster=backMaster; window.masterResetPw=masterResetPw;
@@ -839,13 +856,14 @@ async function doAddStudent(){
   const pw=document.getElementById('newStudentPw').value.trim();
   const err=document.getElementById('addStudentErr');
   if(!id){err.textContent='학번을 입력해 주세요.';return;}
-  if(STUDENTS[id]){err.textContent='이미 존재하는 학번입니다.';return;}
+  const key=studentKey(school,id);
+  if(STUDENTS[key]){err.textContent=school?'이미 같은 학교에 동일한 학번이 존재합니다.':'이미 존재하는 학번입니다. (학교명을 입력하면 다른 학교로 구분하여 등록할 수 있어요)';return;}
   const btn=document.getElementById('btnAddStudentOk');
   btn.disabled=true; btn.textContent='추가 중...';
   try{
-    const data={pw:pw||id, name:name||`${id}번`, role:'student', school:school||''};
-    await setDoc(doc(db,'students',id),data);
-    STUDENTS[id]=data; portfolios[id]=[];
+    const data={pw:pw||id, name:name||`${id}번`, role:'student', school:school||'', studentId:id};
+    await setDoc(doc(db,'students',key),data);
+    STUDENTS[key]=data; portfolios[key]=[];
     closeModal('addStudentModal');
     document.getElementById('newStudentId').value='';
     document.getElementById('newStudentSchool').value='';
@@ -853,7 +871,7 @@ async function doAddStudent(){
     document.getElementById('newStudentPw').value='';
     err.textContent='';
     renderMasterStudents();
-    alert(`✅ 학번 ${id} (${data.name}) 이 추가됐어요!`);
+    alert(`✅ ${school?school+' ':''}학번 ${id} (${data.name}) 이 추가됐어요!`);
   }catch(e){err.textContent='오류: '+e.message;}
   btn.disabled=false; btn.textContent='추가하기';
 }
@@ -876,9 +894,12 @@ function openAssign(subjectName){
   assignTempSelected=[...(subjectMap[subjectName]||[])];
   document.getElementById('assignModalTitle').textContent=`📋 "${subjectName}" 학생 배정`;
   const ids=Object.keys(STUDENTS).filter(id=>id!=='MASTER'&&id!=='1111');
-  document.getElementById('studentSelectGrid').innerHTML=ids.map(id=>
-    `<button class="sel-btn ${assignTempSelected.includes(id)?'selected':''}" onclick="toggleAssign('${id}',this)">${id}</button>`
-  ).join('');
+  document.getElementById('studentSelectGrid').innerHTML=ids.map(id=>{
+    const s=STUDENTS[id];
+    const displayId=s.studentId||id;
+    const label=s.school?`<div style="font-size:.68rem;opacity:.8;">${esc(s.school)}</div>${displayId}`:displayId;
+    return `<button class="sel-btn ${assignTempSelected.includes(id)?'selected':''}" title="${esc(s.school||'')} ${displayId}" onclick="toggleAssign('${id}',this)">${label}</button>`;
+  }).join('');
   openModal('assignModal');
 }
 function toggleAssign(id,el){
@@ -934,10 +955,11 @@ async function viewSubjectPortfolio(name){
       const recs=portfolios[id]||[];
       const cards=recs.length?recs.map(r=>r.type==='python'?renderPyCard(r):renderTextCard(r)).join('')
         :`<p style="color:var(--muted);font-size:.85rem;padding:8px 0;">기록 없음</p>`;
+      const displayId=STUDENTS[id]?.studentId||id;
       const schoolLabel=STUDENTS[id]?.school?`${STUDENTS[id].school} · `:'';
       return `<div style="margin-bottom:20px;">
         <div style="font-weight:700;font-size:.9rem;color:var(--primary);margin-bottom:8px;padding-bottom:6px;border-bottom:2px solid var(--primary-light);">
-          🎓 ${schoolLabel}${id} · ${STUDENTS[id]?.name||''} <span style="font-weight:400;color:var(--muted);font-size:.78rem;">— ${recs.length}개 기록</span>
+          🎓 ${schoolLabel}${displayId} · ${STUDENTS[id]?.name||''} <span style="font-weight:400;color:var(--muted);font-size:.78rem;">— ${recs.length}개 기록</span>
         </div>${cards}</div>`;
     }).join('');
     setTimeout(()=>document.querySelectorAll('#subjectPortfolioContent pre code').forEach(el=>hljs.highlightElement(el)),100);
