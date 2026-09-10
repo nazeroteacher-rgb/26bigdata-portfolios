@@ -323,6 +323,7 @@ header p{font-size:.78rem;opacity:.85;margin-top:2px;}
   <div class="modal-box">
     <h3>🎓 새 학번 추가</h3>
     <div class="form-group"><label>학번</label><input type="text" id="newStudentId" placeholder="예) 3105" maxlength="6"></div>
+    <div class="form-group"><label>학교명</label><input type="text" id="newStudentSchool" placeholder="예) 안성고등학교"></div>
     <div class="form-group"><label>이름 (선택)</label><input type="text" id="newStudentName" placeholder="미입력 시 학번으로 표시"></div>
     <div class="form-group"><label>초기 비밀번호 (선택)</label><input type="text" id="newStudentPw" placeholder="미입력 시 학번과 동일"></div>
     <div id="addStudentErr" style="color:var(--danger);font-size:.8rem;margin-bottom:10px;min-height:16px;"></div>
@@ -427,10 +428,10 @@ async function initDefaultStudents() {
    3603,3606,3609,3613,3614,3616,3617,3619,3620,3621,3623,3624,3630
   ].forEach(id => {
     const s=String(id), cls=Math.floor((id-3000)/100), num=id%100;
-    defaults[s]={pw:s, name:`${cls}반 ${num}번`, role:'student'};
+    defaults[s]={pw:s, name:`${cls}반 ${num}번`, role:'student', school:''};
   });
-  defaults['1111']={pw:'1111',name:'선생님',role:'teacher'};
-  defaults['MASTER']={pw:'5989',name:'마스터',role:'master'};
+  defaults['1111']={pw:'1111',name:'선생님',role:'teacher', school:''};
+  defaults['MASTER']={pw:'5989',name:'마스터',role:'master', school:''};
   for(const [id,data] of Object.entries(defaults)) {
     await setDoc(doc(db,'students',id), data);
   }
@@ -478,7 +479,8 @@ async function login() {
     showLoading(true,'포트폴리오 불러오는 중...');
     await loadPortfolio(uid);
     showLoading(false);
-    showApp(`🎓 ${uid} · ${STUDENTS[uid].name}`,`${STUDENTS[uid].name}의 학습 포트폴리오`,true,true);
+    const schoolLabel = STUDENTS[uid].school ? `${STUDENTS[uid].school} · ` : '';
+    showApp(`🎓 ${schoolLabel}${uid} · ${STUDENTS[uid].name}`,`${STUDENTS[uid].name}의 학습 포트폴리오`,true,true);
     document.getElementById('studentUI').style.display='block';
     const today=new Date().toISOString().split('T')[0];
     document.getElementById('tDate').value=today;
@@ -776,9 +778,10 @@ function renderMasterStudents(){
   const ids=Object.keys(STUDENTS).filter(id=>id!=='MASTER');
   document.getElementById('masterList').innerHTML=ids.map(id=>{
     const s=STUDENTS[id],recs=portfolios[id]||[];
+    const schoolLabel=s.school?`${s.school} · `:'';
     return `<div style="background:#fff;border-radius:12px;padding:16px;border:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
       <div>
-        <div style="font-weight:700;font-size:.95rem;">🎓 ${id} · ${s.name}</div>
+        <div style="font-weight:700;font-size:.95rem;">🎓 ${schoolLabel}${id} · ${s.name}</div>
         <div style="font-size:.78rem;color:var(--muted);margin-top:2px;">기록 ${recs.length}개 · 파이썬 ${recs.filter(r=>r.type==='python').length}개</div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -795,7 +798,8 @@ async function masterViewStudent(id){
   currentUser=id; currentFilter='전체';
   document.getElementById('masterUI').style.display='none';
   document.getElementById('studentUI').style.display='block';
-  document.getElementById('userBadge').textContent=`👑 마스터 보기: ${id} · ${STUDENTS[id].name}`;
+  const schoolLabel=STUDENTS[id].school?`${STUDENTS[id].school} · `:'';
+  document.getElementById('userBadge').textContent=`👑 마스터 보기: ${schoolLabel}${id} · ${STUDENTS[id].name}`;
   document.getElementById('headerSub').textContent=`${STUDENTS[id].name}의 포트폴리오 (읽기 전용)`;
   document.getElementById('btnChangePw').style.display='none';
   document.getElementById('btnPrint').style.display='none';
@@ -830,6 +834,7 @@ window.backMaster=backMaster; window.masterResetPw=masterResetPw;
 // ── 학번 추가 ──
 async function doAddStudent(){
   const id=document.getElementById('newStudentId').value.trim();
+  const school=document.getElementById('newStudentSchool').value.trim();
   const name=document.getElementById('newStudentName').value.trim();
   const pw=document.getElementById('newStudentPw').value.trim();
   const err=document.getElementById('addStudentErr');
@@ -838,11 +843,12 @@ async function doAddStudent(){
   const btn=document.getElementById('btnAddStudentOk');
   btn.disabled=true; btn.textContent='추가 중...';
   try{
-    const data={pw:pw||id, name:name||`${id}번`, role:'student'};
+    const data={pw:pw||id, name:name||`${id}번`, role:'student', school:school||''};
     await setDoc(doc(db,'students',id),data);
     STUDENTS[id]=data; portfolios[id]=[];
     closeModal('addStudentModal');
     document.getElementById('newStudentId').value='';
+    document.getElementById('newStudentSchool').value='';
     document.getElementById('newStudentName').value='';
     document.getElementById('newStudentPw').value='';
     err.textContent='';
@@ -928,9 +934,10 @@ async function viewSubjectPortfolio(name){
       const recs=portfolios[id]||[];
       const cards=recs.length?recs.map(r=>r.type==='python'?renderPyCard(r):renderTextCard(r)).join('')
         :`<p style="color:var(--muted);font-size:.85rem;padding:8px 0;">기록 없음</p>`;
+      const schoolLabel=STUDENTS[id]?.school?`${STUDENTS[id].school} · `:'';
       return `<div style="margin-bottom:20px;">
         <div style="font-weight:700;font-size:.9rem;color:var(--primary);margin-bottom:8px;padding-bottom:6px;border-bottom:2px solid var(--primary-light);">
-          🎓 ${id} · ${STUDENTS[id]?.name||''} <span style="font-weight:400;color:var(--muted);font-size:.78rem;">— ${recs.length}개 기록</span>
+          🎓 ${schoolLabel}${id} · ${STUDENTS[id]?.name||''} <span style="font-weight:400;color:var(--muted);font-size:.78rem;">— ${recs.length}개 기록</span>
         </div>${cards}</div>`;
     }).join('');
     setTimeout(()=>document.querySelectorAll('#subjectPortfolioContent pre code').forEach(el=>hljs.highlightElement(el)),100);
